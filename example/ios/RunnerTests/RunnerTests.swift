@@ -44,6 +44,7 @@ private final class RecordingRegistrar: NSObject, FlutterPluginRegistrar {
   private(set) var applicationDelegates: [AnyObject] = []
   private(set) var sceneDelegates: [AnyObject] = []
 
+  var engineIdentifier: Int64 { 0 }
   var viewController: UIViewController? { nil }
   func messenger() -> FlutterBinaryMessenger { silentMessenger }
   func textures() -> FlutterTextureRegistry { fatalError("not used by nfc_util") }
