@@ -3,6 +3,24 @@ import Flutter
 import Foundation
 import UIKit
 
+/// Counts the polling restarts of a tag session.
+///
+/// A reply to `onDiscovered` restarts polling, but only if no restart happened since the tag
+/// was handed over. Without that check, an app that restarts polling itself from inside its
+/// `onDiscovered` callback gets a second, automatic restart when the callback's reply lands,
+/// and that one tears down whatever the first restart had just started polling for.
+///
+/// Touched only on the main thread.
+struct PollingCycle {
+  private(set) var generation: UInt64 = 0
+
+  /// Call at every `restartPolling`, whoever asked for it.
+  mutating func advance() { generation &+= 1 }
+
+  /// Whether no restart has happened since `generation` was read.
+  func isCurrent(_ generation: UInt64) -> Bool { self.generation == generation }
+}
+
 public class NfcUtilPlugin: NSObject, FlutterPlugin {
 
   private var flutterApi: NfcFlutterApi?
@@ -13,6 +31,15 @@ public class NfcUtilPlugin: NSObject, FlutterPlugin {
 
   /// Whether the running session should keep polling after each tag.
   private var continuousPolling = false
+
+  /// Touched only on the main thread.
+  private var pollingCycle = PollingCycle()
+
+  /// The one place a tag session restarts polling, so every restart is counted.
+  private func restartPolling(_ session: NFCTagReaderSession) {
+    pollingCycle.advance()
+    session.restartPolling()
+  }
 
   /// Whether to skip the NDEF probe at discovery.
   private var skipNdefCheck = false
@@ -432,7 +459,7 @@ extension NfcUtilPlugin: NfcIosHostApi {
       completion(Self.unavailable("No tag session is running."))
       return
     }
-    session.restartPolling()
+    restartPolling(session)
     completion(.success(()))
   }
 
@@ -1530,7 +1557,10 @@ extension NfcUtilPlugin: NFCTagReaderSessionDelegate {
 
   public func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
     guard let tag = tags.first else {
-      session.restartPolling()
+      TagMapper.onMain { [weak self] in
+        guard let self = self, self.tagSession === session else { return }
+        self.restartPolling(session)
+      }
       return
     }
 
@@ -1546,8 +1576,10 @@ extension NfcUtilPlugin: NFCTagReaderSessionDelegate {
         // Reported rather than swallowed. A dropped connect error leaves the app watching
         // a session that looks alive and delivers nothing, with no way to tell that from a
         // tag simply not having been presented yet.
-        TagMapper.onMain { self.flutterApi?.onError(kind: .tag, error: TagMapper.error(error, sessionEnded: false)) { _ in } }
-        session.restartPolling()
+        TagMapper.onMain {
+          self.flutterApi?.onError(kind: .tag, error: TagMapper.error(error, sessionEnded: false)) { _ in }
+          if self.tagSession === session { self.restartPolling(session) }
+        }
         return
       }
 
@@ -1567,12 +1599,19 @@ extension NfcUtilPlugin: NFCTagReaderSessionDelegate {
           guard self.tagSession === session else { return }
 
           self.store(tag, forHandle: handle)
+          let handedOverIn = self.pollingCycle.generation
           self.flutterApi?.onDiscovered(tag: wire) { _ in
             // Only now, once the app has finished with the tag. Restarting as soon as the
             // tag is handed over would drop it out from under an app that is still
             // reading it, which is why onDiscovered is awaited rather than fired.
-            if self.continuousPolling, self.tagSession === session {
-              session.restartPolling()
+            //
+            // And only if polling has not been restarted since: an app that called
+            // `tagSessionRestartPolling` from inside its callback has already got the next
+            // cycle it wanted, and a second restart would cut that one short.
+            if self.continuousPolling,
+               self.tagSession === session,
+               self.pollingCycle.isCurrent(handedOverIn) {
+              self.restartPolling(session)
             }
           }
         }

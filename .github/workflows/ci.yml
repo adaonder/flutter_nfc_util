@@ -93,3 +93,30 @@ jobs:
 
       - run: ./gradlew :nfc_util:test --console=plain
         working-directory: example/android
+
+  # The Swift unit tests in example/ios/RunnerTests. This is also the only job that compiles
+  # the plugin's Swift at all, so an iOS compile error cannot reach a release unnoticed.
+  # The build step comes first on purpose: Xcode resolves FlutterGeneratedPluginSwiftPackage
+  # before the Flutter script phase regenerates it (see the note in RunnerTests.swift).
+  ios:
+    name: swift unit tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get -C example
+      - run: flutter build ios --simulator --debug --no-codesign
+        working-directory: example
+
+      - name: xcodebuild test
+        working-directory: example/ios
+        run: |
+          UDID=$(xcrun simctl list devices available iPhone | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -1)
+          echo "simulator: $UDID"
+          xcodebuild test -workspace Runner.xcworkspace -scheme Runner \
+            -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO

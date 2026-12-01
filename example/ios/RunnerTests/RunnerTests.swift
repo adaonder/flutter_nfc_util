@@ -44,6 +44,7 @@ private final class RecordingRegistrar: NSObject, FlutterPluginRegistrar {
   private(set) var applicationDelegates: [AnyObject] = []
   private(set) var sceneDelegates: [AnyObject] = []
 
+  var engineIdentifier: Int64 { 0 }
   var viewController: UIViewController? { nil }
   func messenger() -> FlutterBinaryMessenger { silentMessenger }
   func textures() -> FlutterTextureRegistry { fatalError("not used by nfc_util") }
@@ -73,6 +74,45 @@ class RegistrationTests: XCTestCase {
     XCTAssertEqual(registrar.sceneDelegates.count, 1)
     XCTAssertEqual(registrar.applicationDelegates.count, 1)
     XCTAssertTrue(registrar.sceneDelegates.first === registrar.applicationDelegates.first)
+  }
+}
+
+// MARK: - Polling restarts
+
+class PollingCycleTests: XCTestCase {
+
+  func testAFreshCycleIsCurrentForTheGenerationItStartedWith() {
+    let cycle = PollingCycle()
+    XCTAssertTrue(cycle.isCurrent(cycle.generation))
+  }
+
+  /// The race this guards: the app restarts polling from inside `onDiscovered`, then the
+  /// callback's reply arrives and would restart a second time. The reply must see that a
+  /// restart already happened since it was handed the tag.
+  func testARestartSinceTheHandOverMakesTheReplyStale() {
+    var cycle = PollingCycle()
+    let handedOverIn = cycle.generation
+
+    cycle.advance()  // the app's own tagSessionRestartPolling
+
+    XCTAssertFalse(cycle.isCurrent(handedOverIn))
+  }
+
+  func testAReplyWithNoRestartInBetweenStillRestarts() {
+    var cycle = PollingCycle()
+    cycle.advance()
+    let handedOverIn = cycle.generation
+
+    XCTAssertTrue(cycle.isCurrent(handedOverIn))
+  }
+
+  func testEveryRestartCountsNotJustTheFirst() {
+    var cycle = PollingCycle()
+    let handedOverIn = cycle.generation
+    cycle.advance()
+    cycle.advance()
+
+    XCTAssertFalse(cycle.isCurrent(handedOverIn))
   }
 }
 
