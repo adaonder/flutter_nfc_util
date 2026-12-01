@@ -28,6 +28,24 @@ Bump the version. Nothing in the API changed, and nothing asks anything of your 
   this plugin, and in an app without scenes no scene event is sent. A Swift test now checks
   that `register(with:)` asks for both.
 
+* **On iOS, restarting polling from inside `onDiscovered` no longer gets a second restart on
+  top of it.**
+
+  Before: with `invalidateAfterFirstReadIos: false`, the plugin restarts polling once your
+  `onDiscovered` callback has finished. If the callback had already called
+  `tagSessionRestartPolling` itself, the reply to the callback then restarted polling a second
+  time, and that second restart cut short the cycle your own restart had just begun -- a tag
+  presented in between could be dropped. Now: every restart is counted, and the automatic one
+  after a callback is skipped when another restart happened since the tag was handed over.
+
+  Apps that never call `tagSessionRestartPolling` themselves see no difference. The plugin's
+  own restarts after a failed connection or an empty detection also run on the platform thread
+  now, and only for a session that is still the live one.
+
+  Found by reading the same fix in `nfc_manager` 4.4.0. It is not covered by a session-level
+  test, because `NFCTagReaderSession` cannot be created without NFC hardware; the counter
+  that decides it is unit-tested.
+
 ### Build
 
 * **The example app and CI build on Flutter 3.50.1.**
