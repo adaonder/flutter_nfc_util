@@ -34,6 +34,12 @@ jobs:
       - name: dart format
         run: dart format --output=none --set-exit-if-changed .
 
+      # Guards the *consumer's* Android build: a plugin manifest that does not parse
+      # fails `:nfc_util:processDebugManifest` in every app that depends on the package.
+      # Nothing else in CI looks at these files.
+      - name: xml check
+        run: python3 tool/check_xml.py
+
       - name: flutter analyze
         run: flutter analyze
 

@@ -12,6 +12,23 @@
 // technology objects, and Pigeon cannot share a class across schema files. The iOS host
 // API is therefore also generated into Kotlin (and the Android one into Swift) as an
 // interface that is simply never registered on that platform.
+//
+// `@asyncCallback` everywhere, never `@async`. Both mean "this method is asynchronous"; they
+// differ only in the shape of the *native* signature Pigeon generates. `@async` emits a
+// Kotlin `suspend fun` and a Swift `async func`; `@asyncCallback` emits the callback and
+// completion-handler forms -- `callback: (Result<T>) -> Unit` and
+// `completion: @escaping (Result<T, Error>) -> Void` -- which is what `NfcUtilPlugin.kt` and
+// `NfcUtilPlugin.swift` are written against. Pigeon 27 and earlier had no choice and always
+// emitted callbacks; 28.0.0 made coroutines the default and added `@asyncCallback` for the
+// old shape. Switching to `@async` is a rewrite of both plugin classes, not a schema edit.
+//
+// Note what this means for `@FlutterApi`: there, the native side is always asynchronous, so
+// the annotation decides *only* the native shape -- and leaving it off is not neutral, it
+// selects `suspend`/`async`. Every method of `NfcFlutterApi` therefore carries
+// `@asyncCallback`, including the nine that want nothing from it on the Dart side; the cost
+// is that their generated Dart returns `Future<void>` rather than `void`. `NfcCallbacks`
+// implements them with bodies that never await, so they still run to completion
+// synchronously when the platform calls them.
 
 import 'package:pigeon/pigeon.dart';
 
@@ -593,21 +610,21 @@ class NfcErrorPigeon {
 abstract class NfcHostApi {
   AvailabilityPigeon checkAvailability();
 
-  @async
+  @asyncCallback
   void startSession(SessionConfigPigeon config);
 
-  @async
+  @asyncCallback
   void stopSession(String? alertMessage, String? errorMessage);
 
   void disposeTag(String handle);
 
-  @async
+  @asyncCallback
   NdefMessagePigeon? ndefRead(String handle);
 
-  @async
+  @asyncCallback
   void ndefWrite(String handle, NdefMessagePigeon message);
 
-  @async
+  @asyncCallback
   void ndefWriteLock(String handle);
 }
 
@@ -634,10 +651,10 @@ abstract class NfcAndroidHostApi {
 
   /// The raw escape hatch: full control over `NfcAdapter.enableReaderMode` flags, for
   /// combinations the cross-platform `startSession` does not express.
-  @async
+  @asyncCallback
   void enableReaderMode(List<ReaderFlagPigeon> flags, int presenceCheckDelayMillis);
 
-  @async
+  @asyncCallback
   void disableReaderMode();
 
   /// Claims tag delivery while the activity is in the foreground, so a tag cannot be
@@ -650,10 +667,10 @@ abstract class NfcAndroidHostApi {
 
   /// Restricts what the controller polls for and answers as, for as long as the activity is
   /// in the foreground. API 35 and above.
-  @async
+  @asyncCallback
   void setDiscoveryTechnology(List<PollTechPigeon> poll, List<ListenTechPigeon> listen);
 
-  @async
+  @asyncCallback
   void resetDiscoveryTechnology();
 
   /// Where the antennas are, so an app can say where to hold the tag. API 34 and above;
@@ -673,16 +690,16 @@ abstract class NfcAndroidHostApi {
   /// Everything that decides whether a tag *intent* can reach this app, in one call.
   TagIntentSetupPigeon checkTagIntentSetup();
 
-  @async
+  @asyncCallback
   Uint8List transceive(String handle, AndroidTechPigeon tech, Uint8List data);
 
-  @async
+  @asyncCallback
   int getMaxTransceiveLength(String handle, AndroidTechPigeon tech);
 
-  @async
+  @asyncCallback
   int getTimeout(String handle, AndroidTechPigeon tech);
 
-  @async
+  @asyncCallback
   void setTimeout(String handle, AndroidTechPigeon tech, int timeout);
 
   /// Closes the connection to the tag and opens it again, which reselects it in the RF
@@ -693,28 +710,28 @@ abstract class NfcAndroidHostApi {
   /// reads true, so every later command on that tag fails too. This is the only way out
   /// short of tearing down the session. It deliberately discards sector authentication and
   /// any timeout that was set.
-  @async
+  @asyncCallback
   void resetTech(String handle, AndroidTechPigeon tech);
 
-  @async
+  @asyncCallback
   bool mifareClassicAuthenticateSector(String handle, int sectorIndex, Uint8List key, bool useKeyA);
 
-  @async
+  @asyncCallback
   Uint8List mifareClassicReadBlock(String handle, int blockIndex);
 
-  @async
+  @asyncCallback
   void mifareClassicWriteBlock(String handle, int blockIndex, Uint8List data);
 
-  @async
+  @asyncCallback
   void mifareClassicIncrement(String handle, int blockIndex, int value);
 
-  @async
+  @asyncCallback
   void mifareClassicDecrement(String handle, int blockIndex, int value);
 
-  @async
+  @asyncCallback
   void mifareClassicRestore(String handle, int blockIndex);
 
-  @async
+  @asyncCallback
   void mifareClassicTransfer(String handle, int blockIndex);
 
   /// Sector geometry is not uniform -- a 4K card has 32 sectors of 4 blocks then 8 of 16 --
@@ -724,13 +741,13 @@ abstract class NfcAndroidHostApi {
   int mifareClassicSectorToBlock(String handle, int sectorIndex);
   int mifareClassicBlockCountInSector(String handle, int sectorIndex);
 
-  @async
+  @asyncCallback
   Uint8List mifareUltralightReadPages(String handle, int pageOffset);
 
-  @async
+  @asyncCallback
   void mifareUltralightWritePage(String handle, int pageOffset, Uint8List data);
 
-  @async
+  @asyncCallback
   void ndefFormat(String handle, NdefMessagePigeon firstMessage, bool readOnly);
 
   // Host Card Emulation.
@@ -739,10 +756,10 @@ abstract class NfcAndroidHostApi {
 
   /// Registers AIDs against the plugin's `HostApduService` at run time, so an app does not
   /// have to ship a static AID list in its manifest.
-  @async
+  @asyncCallback
   bool hceRegisterAids(List<String> aids);
 
-  @async
+  @asyncCallback
   bool hceUnregisterAids();
 
   /// Answers the APDU most recently delivered to `onApduReceived`.
@@ -783,39 +800,39 @@ abstract class NfcAndroidHostApi {
 
   /// Stops the device answering readers and starts delivering their polling frames instead.
   /// Only the preferred service may change this, so pair it with [hceSetPreferredService].
-  @async
+  @asyncCallback
   bool hceSetObserveModeEnabled(bool enabled);
 
   /// Whether the service should come up in observe mode whenever it becomes preferred,
   /// rather than needing [hceSetObserveModeEnabled] each time.
-  @async
+  @asyncCallback
   bool hceSetDefaultToObserveMode(bool shouldDefault);
 
   /// Delivers polling frames whose bytes are exactly [filter], as uppercase hex.
   ///
   /// With [autoTransact] the platform leaves observe mode by itself on a match, so the
   /// exchange that follows is answered rather than merely watched.
-  @async
+  @asyncCallback
   bool hceRegisterPollingLoopFilter(String filter, bool autoTransact);
 
   /// As [hceRegisterPollingLoopFilter], but [pattern] is a regular expression matched
   /// against the frame's hex.
-  @async
+  @asyncCallback
   bool hceRegisterPollingLoopPatternFilter(String pattern, bool autoTransact);
 
-  @async
+  @asyncCallback
   bool hceRemovePollingLoopFilter(String filter);
 
-  @async
+  @asyncCallback
   bool hceRemovePollingLoopPatternFilter(String pattern);
 
   // Card-emulation events. API 36 and above.
 
   /// Starts delivering `onNfcEvent`. False on a device below API 36.
-  @async
+  @asyncCallback
   bool enableNfcEvents();
 
-  @async
+  @asyncCallback
   void disableNfcEvents();
 }
 
@@ -830,32 +847,32 @@ abstract class NfcIosHostApi {
   /// the field. False for a handle the session has already let go of.
   bool tagIsAvailable(String handle);
 
-  @async
+  @asyncCallback
   void tagSessionSetAlertMessage(String alertMessage);
 
   /// Drops the current tag and polls again, without tearing down the reader sheet.
-  @async
+  @asyncCallback
   void tagSessionRestartPolling();
 
   bool vasSessionReadingAvailable();
 
-  @async
+  @asyncCallback
   void vasSessionBegin(List<VasCommandConfigurationPigeon> configurations, String? alertMessage);
 
-  @async
+  @asyncCallback
   void vasSessionInvalidate(String? alertMessage, String? errorMessage);
 
-  @async
+  @asyncCallback
   void vasSessionSetAlertMessage(String alertMessage);
 
   /// The live status, as opposed to the copy captured at discovery.
-  @async
+  @asyncCallback
   QueryNdefStatusResponsePigeon ndefQueryStatus(String handle);
 
   /// An NDEF message delivered by iOS background tag reading. Consumed by the first call.
   NdefMessagePigeon? takeInitialNdefMessage();
 
-  @async
+  @asyncCallback
   FeliCaPollingResponsePigeon felicaPolling(
     String handle,
     Uint8List systemCode,
@@ -863,26 +880,26 @@ abstract class NfcIosHostApi {
     FeliCaPollingTimeSlotPigeon timeSlot,
   );
 
-  @async
+  @asyncCallback
   int felicaRequestResponse(String handle);
 
-  @async
+  @asyncCallback
   List<Uint8List> felicaRequestSystemCode(String handle);
 
-  @async
+  @asyncCallback
   List<Uint8List> felicaRequestService(String handle, List<Uint8List> nodeCodeList);
 
-  @async
+  @asyncCallback
   FeliCaRequestServiceV2ResponsePigeon felicaRequestServiceV2(String handle, List<Uint8List> nodeCodeList);
 
-  @async
+  @asyncCallback
   FeliCaReadWithoutEncryptionResponsePigeon felicaReadWithoutEncryption(
     String handle,
     List<Uint8List> serviceCodeList,
     List<Uint8List> blockList,
   );
 
-  @async
+  @asyncCallback
   FeliCaStatusFlagPigeon felicaWriteWithoutEncryption(
     String handle,
     List<Uint8List> serviceCodeList,
@@ -890,19 +907,19 @@ abstract class NfcIosHostApi {
     List<Uint8List> blockData,
   );
 
-  @async
+  @asyncCallback
   FeliCaRequestSpecificationVersionResponsePigeon felicaRequestSpecificationVersion(String handle);
 
-  @async
+  @asyncCallback
   FeliCaStatusFlagPigeon felicaResetMode(String handle);
 
-  @async
+  @asyncCallback
   Uint8List felicaSendCommand(String handle, Uint8List commandPacket);
 
-  @async
+  @asyncCallback
   Uint8List iso15693ReadSingleBlock(String handle, List<Iso15693RequestFlagPigeon> flags, int blockNumber);
 
-  @async
+  @asyncCallback
   void iso15693WriteSingleBlock(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -910,10 +927,10 @@ abstract class NfcIosHostApi {
     Uint8List dataBlock,
   );
 
-  @async
+  @asyncCallback
   void iso15693LockBlock(String handle, List<Iso15693RequestFlagPigeon> flags, int blockNumber);
 
-  @async
+  @asyncCallback
   List<Uint8List> iso15693ReadMultipleBlocks(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -921,7 +938,7 @@ abstract class NfcIosHostApi {
     int numberOfBlocks,
   );
 
-  @async
+  @asyncCallback
   void iso15693WriteMultipleBlocks(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -930,7 +947,7 @@ abstract class NfcIosHostApi {
     List<Uint8List> dataBlocks,
   );
 
-  @async
+  @asyncCallback
   List<int> iso15693GetMultipleBlockSecurityStatus(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -938,31 +955,31 @@ abstract class NfcIosHostApi {
     int numberOfBlocks,
   );
 
-  @async
+  @asyncCallback
   void iso15693WriteAfi(String handle, List<Iso15693RequestFlagPigeon> flags, int afi);
 
-  @async
+  @asyncCallback
   void iso15693LockAfi(String handle, List<Iso15693RequestFlagPigeon> flags);
 
-  @async
+  @asyncCallback
   void iso15693WriteDsfId(String handle, List<Iso15693RequestFlagPigeon> flags, int dsfId);
 
-  @async
+  @asyncCallback
   void iso15693LockDsfId(String handle, List<Iso15693RequestFlagPigeon> flags);
 
-  @async
+  @asyncCallback
   void iso15693ResetToReady(String handle, List<Iso15693RequestFlagPigeon> flags);
 
-  @async
+  @asyncCallback
   void iso15693Select(String handle, List<Iso15693RequestFlagPigeon> flags);
 
-  @async
+  @asyncCallback
   void iso15693StayQuiet(String handle);
 
-  @async
+  @asyncCallback
   Uint8List iso15693ExtendedReadSingleBlock(String handle, List<Iso15693RequestFlagPigeon> flags, int blockNumber);
 
-  @async
+  @asyncCallback
   void iso15693ExtendedWriteSingleBlock(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -970,10 +987,10 @@ abstract class NfcIosHostApi {
     Uint8List dataBlock,
   );
 
-  @async
+  @asyncCallback
   void iso15693ExtendedLockBlock(String handle, List<Iso15693RequestFlagPigeon> flags, int blockNumber);
 
-  @async
+  @asyncCallback
   List<Uint8List> iso15693ExtendedReadMultipleBlocks(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -981,10 +998,10 @@ abstract class NfcIosHostApi {
     int numberOfBlocks,
   );
 
-  @async
+  @asyncCallback
   Iso15693SystemInfoPigeon iso15693GetSystemInfo(String handle, List<Iso15693RequestFlagPigeon> flags);
 
-  @async
+  @asyncCallback
   Uint8List iso15693CustomCommand(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1003,11 +1020,11 @@ abstract class NfcIosHostApi {
   /// The general ISO 15693-3 request: request flag, command code, optional data.
   ///
   /// The whole frame must stay within 256 bytes.
-  @async
+  @asyncCallback
   Iso15693ResponsePigeon iso15693SendRequest(String handle, int flags, int commandCode, Uint8List? data);
 
   /// Fast read multiple blocks (0x2D).
-  @async
+  @asyncCallback
   List<Uint8List> iso15693FastReadMultipleBlocks(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1016,7 +1033,7 @@ abstract class NfcIosHostApi {
   );
 
   /// Extended fast read multiple blocks (0x3D).
-  @async
+  @asyncCallback
   List<Uint8List> iso15693ExtendedFastReadMultipleBlocks(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1025,7 +1042,7 @@ abstract class NfcIosHostApi {
   );
 
   /// Extended write multiple blocks (0x34).
-  @async
+  @asyncCallback
   void iso15693ExtendedWriteMultipleBlocks(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1035,7 +1052,7 @@ abstract class NfcIosHostApi {
   );
 
   /// Extended get multiple block security status (0x3C).
-  @async
+  @asyncCallback
   List<int> iso15693ExtendedGetMultipleBlockSecurityStatus(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1044,7 +1061,7 @@ abstract class NfcIosHostApi {
   );
 
   /// Authenticate (0x35), per ISO/IEC 29167. The in-process reply is returned unprocessed.
-  @async
+  @asyncCallback
   Iso15693ResponsePigeon iso15693Authenticate(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1053,7 +1070,7 @@ abstract class NfcIosHostApi {
   );
 
   /// Key update (0x36). The message content follows the crypto suite used to authenticate.
-  @async
+  @asyncCallback
   Iso15693ResponsePigeon iso15693KeyUpdate(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1063,7 +1080,7 @@ abstract class NfcIosHostApi {
 
   /// Challenge (0x39). Answers nothing on success; read the result with
   /// [iso15693ReadBuffer].
-  @async
+  @asyncCallback
   void iso15693Challenge(
     String handle,
     List<Iso15693RequestFlagPigeon> flags,
@@ -1072,17 +1089,17 @@ abstract class NfcIosHostApi {
   );
 
   /// Read buffer (0x3A).
-  @async
+  @asyncCallback
   Iso15693ResponsePigeon iso15693ReadBuffer(String handle, List<Iso15693RequestFlagPigeon> flags);
 
   /// `getSystemInfoAndUIDWithRequestFlag`, the iOS 14 replacement for the selector
   /// [iso15693GetSystemInfo] used until 3.3.0. Returns the UID as well.
-  @async
+  @asyncCallback
   Iso15693SystemInfoPigeon iso15693GetSystemInfoAndUid(String handle, List<Iso15693RequestFlagPigeon> flags);
 
   /// Read multiple blocks with a retry configuration, so CoreNFC retries inside its own
   /// session. [chunkSize] is how many blocks each request asks for.
-  @async
+  @asyncCallback
   List<Uint8List> iso15693ReadMultipleBlocksWithConfiguration(
     String handle,
     int blockNumber,
@@ -1093,7 +1110,7 @@ abstract class NfcIosHostApi {
 
   /// Custom command with a retry configuration. [manufacturerCode] is the 8-bit IC
   /// manufacturer code CoreNFC puts in the frame.
-  @async
+  @asyncCallback
   Uint8List iso15693CustomCommandWithConfiguration(
     String handle,
     int manufacturerCode,
@@ -1102,7 +1119,7 @@ abstract class NfcIosHostApi {
     Iso15693CommandConfigurationPigeon configuration,
   );
 
-  @async
+  @asyncCallback
   Iso7816ResponseApduPigeon iso7816SendCommand(
     String handle,
     int instructionClass,
@@ -1113,13 +1130,13 @@ abstract class NfcIosHostApi {
     int expectedResponseLength,
   );
 
-  @async
+  @asyncCallback
   Iso7816ResponseApduPigeon iso7816SendCommandRaw(String handle, Uint8List data);
 
-  @async
+  @asyncCallback
   Uint8List mifareSendCommand(String handle, Uint8List commandPacket);
 
-  @async
+  @asyncCallback
   Iso7816ResponseApduPigeon mifareSendIso7816Command(
     String handle,
     int instructionClass,
@@ -1130,7 +1147,7 @@ abstract class NfcIosHostApi {
     int expectedResponseLength,
   );
 
-  @async
+  @asyncCallback
   Iso7816ResponseApduPigeon mifareSendIso7816CommandRaw(String handle, Uint8List data);
 }
 
@@ -1146,39 +1163,48 @@ abstract class NfcFlutterApi {
   /// has finished with it. On iOS that is what lets a continuous session call
   /// `restartPolling` at the right moment rather than immediately, which would drop the tag
   /// out from under an app that is still reading it.
-  @async
+  @asyncCallback
   void onDiscovered(TagPigeon tag);
 
   /// The session ended for a reason the app did not ask for. Raised by both platforms.
+  @asyncCallback
   void onError(SessionKindPigeon kind, NfcErrorPigeon error);
 
   /// Android only; there is no NFC toggle to watch on iOS.
+  @asyncCallback
   void onAdapterStateChanged(AdapterStatePigeon state);
 
   /// iOS only. The system reader sheet is up and polling.
+  @asyncCallback
   void onSessionBecameActive(SessionKindPigeon kind);
 
   /// iOS only. Wallet passes matched by a VAS session.
+  @asyncCallback
   void onVasResponse(List<VasResponsePigeon> responses);
 
   /// Android only. A reader sent an APDU to the emulated card.
+  @asyncCallback
   void onApduReceived(Uint8List apdu);
 
   /// Android only. `HostApduService.onDeactivated` reason.
+  @asyncCallback
   void onHceDeactivated(int reason);
 
   /// Android only. Frames from a reader's polling loop, while observe mode is on.
   ///
   /// Batched by the platform: one call can carry a whole loop.
+  @asyncCallback
   void onPollingFrames(List<PollingFramePigeon> frames);
 
   /// Android only. A card-emulation event, once `enableNfcEvents` has been called.
+  @asyncCallback
   void onNfcEvent(NfcEventPigeon event);
 
   /// Android only. A tag delivered by an intent filter rather than a reader session.
-  @async
+  @asyncCallback
   void onTagFromIntent(TagPigeon tag);
 
   /// iOS only. An NDEF message from background tag reading.
+  @asyncCallback
   void onNdefFromBackground(NdefMessagePigeon message);
 }

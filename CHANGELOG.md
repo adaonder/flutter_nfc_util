@@ -1,3 +1,84 @@
+## 3.3.2
+
+### Upgrading from 3.3.1
+
+Bump the version. Nothing in the API changed, and nothing asks anything of your app. The
+package's floors -- Flutter 3.44, `compileSdk` 36, `minSdk` 24, iOS 15.6 -- are unchanged.
+
+### Build
+
+* **The CocoaPods podspec no longer claims to be version 3.2.0.**
+
+  `ios/nfc_util.podspec` still said `s.version = '3.2.0'` after 3.3.0 and 3.3.1 shipped. The
+  number is cosmetic for a path-based Flutter plugin -- CocoaPods resolves the pod from
+  `.symlinks/plugins`, not from a version -- so no build picked the wrong code. It is what
+  `pod lib lint` and anyone reading the file see, and it was two releases stale.
+
+* **The declared Dart floor is the Flutter floor restated, not a looser second one.**
+
+  `environment: sdk:` was `^3.10.7`, left over from before the Flutter constraint moved to
+  3.44. Dart 3.10.7 is Flutter 3.38.6-3.38.8, which `flutter: '>=3.44.0'` already forbids, so
+  the Dart line described a pairing no consumer could have. It now reads `^3.12.0`, the Dart
+  that Flutter 3.44.0 ships. **Nothing that could resolve before stops resolving** -- the
+  Flutter constraint was always the binding one.
+
+* **The example app declares the floor it actually needs, and drops a dependency it never used.**
+
+  `example/pubspec.yaml` said `sdk: ^3.10.7` while depending on `material_ui`, which needs
+  Flutter 3.47 and Dart 3.13 -- so `flutter pub get -C example` could not have succeeded at
+  the declared floor, and failed with a message about a transitive package instead of about
+  the app. It now says `sdk: ^3.13.0` and `flutter: '>=3.47.0'`. This is the example only; the
+  package's own floor is unchanged, and the gap between the two is why a floor check in CI
+  could run the package's `analyze` and `test` but not the example's.
+
+  `cupertino_icons` is gone. It was `flutter create` boilerplate that nothing in the example
+  ever imported, and its 2.0.0 release would have asked for a Dart floor bump to carry a font
+  no screen used. `material_ui` moved to `^1.12.0`.
+
+* **CI runs the XML check.**
+
+  `tool/check_xml.py` guards the one failure that lands in a consumer's build rather than
+  here -- a plugin manifest that does not parse fails `:nfc_util:processDebugManifest` in
+  every app depending on the package. `tool/test_all.sh` has always listed it as one of the
+  six layers, and CI was the one runner that skipped it.
+
+* **Pigeon 27.3.0 to 30.0.4, and the generated native signatures did not move.**
+
+  Nothing is asked of your app, and no hand-written Kotlin or Swift in this package changed.
+  The three generated files did, so the diff is large; what follows is why none of it is a
+  behaviour change.
+
+  Pigeon 28.0.0 made coroutines the default: `@async` now emits a Kotlin `suspend fun` and a
+  Swift `async func` where it used to emit `callback: (Result<T>) -> Unit` and
+  `completion: @escaping (Result<T, Error>) -> Void`. Regenerating on 30.0.4 as-is turned all
+  97 Kotlin callbacks into `suspend` and all 108 Swift completions into `async`, which is a
+  rewrite of `NfcUtilPlugin.kt` and `NfcUtilPlugin.swift` rather than a generator bump. The
+  same release added `@asyncCallback` for the old shape, so the schema now spells every
+  asynchronous method that way and the native signatures come out byte-identical -- verified
+  by diffing the generated files against their 27.3.0 output, which reports no change to any
+  `fun`, `interface` or `class` line.
+
+  **`@FlutterApi` needed the annotation on methods that had never carried one.** There the
+  native side is asynchronous either way, so the annotation picks only the native shape, and
+  leaving it off is not neutral -- it selects `suspend`. Nine of `NfcFlutterApi`'s eleven
+  methods were bare and had to be marked, which is what changed their generated Dart from
+  `void` to `Future<void>`. `NfcCallbacks` implements all nine with bodies that never await,
+  so each still runs to completion synchronously when the platform calls it; the platform's
+  callback now fires one microtask later than it did. `onError` keeps dispatching the app's
+  handler without awaiting it, which is what the restart-from-`onError` contract rests on.
+
+  Two upstream fixes arrive with the new generator, both in Swift. `PigeonError`'s
+  `localizedDescription` was missing its closing parenthesis. And `deepEquals` matched
+  `[Any?]` before `[Double]` -- which in Swift a `[Double]` also satisfies -- so arrays of
+  doubles were compared element-wise by `deepEquals` instead of `doubleEquals`; the cases are
+  now ordered the other way. On Kotlin, `ofRaw` stopped calling `values().firstOrNull { ... }`
+  per lookup in favour of a cached array and `getOrNull(raw)`. That is only correct where a
+  member's `raw` equals its ordinal, which holds for all 28 generated enums because Pigeon
+  numbers them from zero.
+
+  The floor did not move for this: Pigeon 30 wants Dart 3.12, which is exactly what the
+  package's own floor already restates.
+
 ## 3.3.1
 
 ### Upgrading from 3.3.0

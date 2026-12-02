@@ -111,7 +111,7 @@ class NfcCallbacks implements NfcFlutterApi {
   }
 
   @override
-  void onError(SessionKindPigeon kind, NfcErrorPigeon error) {
+  Future<void> onError(SessionKindPigeon kind, NfcErrorPigeon error) async {
     final isVas = kind == SessionKindPigeon.vas;
     final arms = isVas ? _vasArms : _sessionArms;
 
@@ -122,9 +122,11 @@ class NfcCallbacks implements NfcFlutterApi {
     // way.
     final arm = arms.isEmpty ? null : arms.last;
 
-    // Dispatched, not awaited. The generated `onError` is `void` on the wire, so there is
-    // nothing to await into, and awaiting would run the disarm below ahead of an async
-    // handler's continuation -- breaking the restart-from-onError contract above.
+    // Dispatched, not awaited. Pigeon does await this method -- the schema marks it
+    // `@asyncCallback`, which is what keeps the platform-side signature callback-shaped --
+    // but the app's handler is still only dispatched: awaiting it would run the disarm below
+    // ahead of an async handler's continuation, breaking the restart-from-onError contract
+    // above. Nothing in this body awaits, so it still runs to completion synchronously.
     //
     // The future is still watched, because dropping it is what turned a throwing async
     // handler into an unhandled zone error: reported far from its cause, with nothing to say
@@ -154,42 +156,42 @@ class NfcCallbacks implements NfcFlutterApi {
   }
 
   @override
-  void onSessionBecameActive(SessionKindPigeon kind) {
+  Future<void> onSessionBecameActive(SessionKindPigeon kind) async {
     (kind == SessionKindPigeon.vas ? vasActiveHandler : sessionActiveHandler)?.call();
   }
 
   @override
-  void onAdapterStateChanged(AdapterStatePigeon state) {
+  Future<void> onAdapterStateChanged(AdapterStatePigeon state) async {
     adapterState.add(adapterStateFromWire(state));
   }
 
   @override
-  void onVasResponse(List<VasResponsePigeon> responses) {
+  Future<void> onVasResponse(List<VasResponsePigeon> responses) async {
     vasHandler?.call(responses);
   }
 
   @override
-  void onApduReceived(Uint8List apdu) {
+  Future<void> onApduReceived(Uint8List apdu) async {
     apduHandler?.call(apdu);
   }
 
   @override
-  void onHceDeactivated(int reason) {
+  Future<void> onHceDeactivated(int reason) async {
     hceDeactivatedHandler?.call(reason);
   }
 
   @override
-  void onPollingFrames(List<PollingFramePigeon> frames) {
+  Future<void> onPollingFrames(List<PollingFramePigeon> frames) async {
     pollingFramesHandler?.call(frames);
   }
 
   @override
-  void onNfcEvent(NfcEventPigeon event) {
+  Future<void> onNfcEvent(NfcEventPigeon event) async {
     nfcEvents.add(event);
   }
 
   @override
-  void onNdefFromBackground(NdefMessagePigeon message) {
+  Future<void> onNdefFromBackground(NdefMessagePigeon message) async {
     backgroundNdefHandler?.call(message);
   }
 

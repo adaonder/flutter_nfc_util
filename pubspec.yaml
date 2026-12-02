@@ -1,6 +1,6 @@
 name: nfc_util
 description: "A Flutter plugin providing access to NFC features on Android and iOS."
-version: 3.3.1
+version: 3.3.2
 homepage: https://github.com/adaonder/flutter_nfc_util
 repository: https://github.com/adaonder/flutter_nfc_util
 issue_tracker: https://github.com/adaonder/flutter_nfc_util/issues
@@ -12,7 +12,11 @@ topics:
   - felica
 
 environment:
-  sdk: ^3.10.7
+  # Dart 3.12.0 is what Flutter 3.44.0 ships, so this is the `flutter:` floor below restated
+  # rather than a second, looser one. It was ^3.10.7 until 3.3.1 -- a floor from before the
+  # Flutter constraint moved to 3.44, naming a pairing (Flutter 3.38.6-3.38.8) that the line
+  # below already forbids.
+  sdk: ^3.12.0
   # 3.44.0 is the first stable release that stages the FlutterFramework Swift package,
   # which ios/nfc_util/Package.swift depends on.
   flutter: '>=3.44.0'
@@ -26,7 +30,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  pigeon: ^27.3.0
+  pigeon: ^30.0.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
