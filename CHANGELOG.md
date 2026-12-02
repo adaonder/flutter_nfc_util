@@ -42,6 +42,25 @@ package's floors -- Flutter 3.44, `compileSdk` 36, `minSdk` 24, iOS 15.6 -- are 
   every app depending on the package. `tool/test_all.sh` has always listed it as one of the
   six layers, and CI was the one runner that skipped it.
 
+* **CI runs the package at the floor it declares, not only at the newest Flutter.**
+
+  Nothing had ever built this package on Flutter 3.44, the oldest release it promises to work
+  on. CI is pinned to one modern Flutter on purpose -- that is what keeps a new release from
+  breaking the build unannounced -- but a pinned job stays green while a dependency that
+  quietly raised its own floor, or a lint that exists only in a newer analyzer, breaks every
+  consumer still on 3.44. A second job now runs `pub get`, `analyze` and `test` on
+  `FLUTTER_FLOOR_VERSION`, which sits next to `FLUTTER_VERSION` so the pair is changed
+  deliberately.
+
+  It drops the example app first. The example depends on `material_ui`, which needs Flutter
+  3.47, and `flutter pub get` in the package root resolves the example too -- so leaving it
+  in place fails the job before the package is ever looked at. The checkout is disposable, so
+  the example goes rather than the job being weakened to a resolve-only check.
+
+  Verified against a real Flutter 3.44.0 before being committed: `pub get` resolves (Pigeon
+  lands on 30.0.4, which wants exactly the Dart 3.12.0 that 3.44.0 ships), `analyze` reports
+  nothing, and all 238 tests pass.
+
 * **Pigeon 27.3.0 to 30.0.4, and the generated native signatures did not move.**
 
   Nothing is asked of your app, and no hand-written Kotlin or Swift in this package changed.

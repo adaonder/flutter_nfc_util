@@ -12,6 +12,10 @@ on:
 # Bump this deliberately, after upgrading locally.
 env:
   FLUTTER_VERSION: 3.50.1
+  # The oldest Flutter the package promises to work on -- `environment: flutter:` in
+  # pubspec.yaml. Keep the two in step: changing one without the other either leaves the
+  # floor untested or tests a floor the package does not claim.
+  FLUTTER_FLOOR_VERSION: 3.44.0
 
 jobs:
   dart:
@@ -53,6 +57,34 @@ jobs:
       - name: flutter test (example)
         run: flutter test
         working-directory: example
+
+  # The job above cannot speak for the floor: pinned to one modern Flutter, it stays green
+  # while a dependency that quietly raised its own floor, or a lint that only exists in a
+  # newer analyzer, breaks every consumer still on 3.44. This is the cheapest thing that
+  # notices -- and the floor is now also the dev toolchain's edge, since Pigeon 30 wants the
+  # Dart 3.12 that Flutter 3.44.0 ships.
+  floor:
+    name: analyze and test at the declared floor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_FLOOR_VERSION }}
+
+      # The example app cannot exist at this floor -- it depends on material_ui, which needs
+      # Flutter 3.47 -- and `flutter pub get` in the package root resolves the example too,
+      # so leaving it here fails the job before the package itself is ever looked at. The
+      # checkout is disposable, so the example goes rather than this job being weakened to
+      # a resolve-only check. What the package itself promises is what gets tested.
+      - name: drop the example, which needs a newer Flutter than the floor
+        run: rm -rf example
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
 
   # Deliberately not part of the push job. `pub publish --dry-run` fails the build over
   # warnings that say nothing about the code -- including "checked-in files are modified in
